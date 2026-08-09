@@ -184,6 +184,51 @@ typedef int64_t   s64_t;
 /* default SXF load base */
 #define SXF_DEFAULT_BASE    MEM_RAM_BASE
 
+/* ─── MMIO devices (see docs/S64-devices.md) ──────────────────── */
+#define MEM_MMIO_BASE        0x0000000020000000ULL
+#define MEM_MMIO_SIZE        0x0000000000700000ULL  /* 7MB window */
+
+#define VGA_TEXT_BASE       (MEM_MMIO_BASE + 0x000000ULL)  /* 4000 B  */
+#define VGA_TEXT_COLS       80
+#define VGA_TEXT_ROWS       25
+#define VGA_TEXT_SIZE       (VGA_TEXT_COLS * VGA_TEXT_ROWS * 2)
+
+#define VGA_CTRL_BASE       (MEM_MMIO_BASE + 0x002000ULL)
+#define VGA_CTRL_MODE       (VGA_CTRL_BASE + 0x00ULL)  /* u32, RW */
+#define VGA_CTRL_WIDTH      (VGA_CTRL_BASE + 0x08ULL)  /* u32, RO */
+#define VGA_CTRL_HEIGHT     (VGA_CTRL_BASE + 0x10ULL)  /* u32, RO */
+#define VGA_CTRL_BPP        (VGA_CTRL_BASE + 0x18ULL)  /* u32, RO */
+#define VGA_CTRL_OVERLAY    (VGA_CTRL_BASE + 0x20ULL)  /* u32, RW */
+#define VGA_OVERLAY_OFF     0
+#define VGA_OVERLAY_ON      1
+#define VGA_MODE_TEXT       0
+#define VGA_MODE_FB         1
+
+#define VGA_FB_BASE         (MEM_MMIO_BASE + 0x100000ULL)
+#define VGA_FB_DEFAULT_W    800
+#define VGA_FB_DEFAULT_H    600
+#define VGA_FB_MAX_SIZE     0x300000ULL  /* 3MB reserved */
+
+#define KBD_BASE            (MEM_MMIO_BASE + 0x600000ULL)
+#define KBD_STATUS          (KBD_BASE + 0x00ULL)  /* u8, RO, bit0=ready */
+#define KBD_DATA            (KBD_BASE + 0x08ULL)  /* u8, RO, pops FIFO  */
+#define KBD_FIFO_DEPTH      16
+
+#define MOUSE_BASE          (MEM_MMIO_BASE + 0x601000ULL)
+#define MOUSE_STATUS        (MOUSE_BASE + 0x00ULL)  /* u8,  RO, bit0=event */
+#define MOUSE_X             (MOUSE_BASE + 0x08ULL)  /* u32, RO */
+#define MOUSE_Y             (MOUSE_BASE + 0x10ULL)  /* u32, RO */
+#define MOUSE_BUTTONS       (MOUSE_BASE + 0x18ULL)  /* u8,  RO */
+#define MOUSE_BTN_LEFT      0x01
+#define MOUSE_BTN_RIGHT     0x02
+#define MOUSE_BTN_MIDDLE    0x04
+
+#define IRQ_CAUSE_BASE      (MEM_MMIO_BASE + 0x602000ULL)
+#define IRQ_CAUSE_REG       (IRQ_CAUSE_BASE + 0x00ULL)  /* u8, RO, clear-on-read */
+#define IRQ_CAUSE_KBD       1
+#define IRQ_CAUSE_MOUSE     2
+#define TRAP_CAUSE_IRQ_BIT  0x10  /* trap_cause = 0x10 | IRQ_CAUSE_* on entry */
+
 /* ─── SXF binary format ───────────────────────────────────────── */
 #define SXF_MAGIC           "SXF"
 #define SXF_MAGIC_SIZE      3
@@ -288,6 +333,12 @@ typedef struct {
                                   * it was entered. */
     u64          trap_saved_pc;     /* PC to resume at on SRET */
     u8           trap_saved_priv;   /* priv level to resume at on SRET */
+
+    /* device IRQ, checked between instructions only (see
+     * docs/S64-devices.md §7) -- not a GPR, not forgeable by software,
+     * same reasoning as the trap-state fields above. */
+    u8           irq_pending;       /* 1 if a device IRQ is waiting */
+    u8           irq_cause;         /* IRQ_CAUSE_KBD / IRQ_CAUSE_MOUSE */
 } S64CPU;
 
 /* fault codes */

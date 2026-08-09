@@ -1,0 +1,29 @@
+; fib.s64 — computes the 20th Fibonacci number iteratively, a plain
+; correctness test for loop control flow (LOOP), arithmetic (ADD), and
+; register-to-register moves -- none of the existing tests cover an
+; iterative numeric loop like this.
+;
+; fib(0)=0, fib(1)=1, fib(20)=6765
+;
+; R1 = a (fib(n))      starts at 0
+; R2 = b (fib(n+1))    starts at 1
+; R3 = temp
+; R4 = loop counter, counts down from 20
+
+.section .text
+.global _start
+_start:
+    MOVI  R1, #0        ; a = fib(0) = 0
+    MOVI  R2, #1        ; b = fib(1) = 1
+    MOVI  R4, #20        ; iterations
+
+    LA    R6, loop
+
+loop:
+    ADD   R3, R1, R2     ; temp = a + b
+    ADDI  R1, R2, #0     ; a = b
+    ADDI  R2, R3, #0     ; b = temp
+    LOOP  R4, R6          ; R4--; if R4 != 0: PC = loop
+
+    ; R1 now holds fib(20) = 6765
+    HLT

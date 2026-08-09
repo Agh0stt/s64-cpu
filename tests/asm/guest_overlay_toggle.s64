@@ -1,0 +1,162 @@
+; guest_overlay_toggle.s64 — proves VGA_CTRL_OVERLAY is real, guest-
+; writable hardware state, not just a host/frontend trick.
+;
+; Sequence:
+;   1. Writes "OVERLAY DEMO" to the text buffer, fills the framebuffer
+;      purple, switches to FB mode. VGA_CTRL_OVERLAY defaults ON at
+;      reset (docs/S64-devices.md §3), so the text is visible over the
+;      purple immediately — no host key needed, no --nooverlay flag.
+;   2. Blocks waiting for a real keypress (same poll pattern as
+;      tests/asm/mmio_test.s64).
+;   3. On keypress, the GUEST itself writes 0 to VGA_CTRL_OVERLAY —
+;      the text disappears, leaving pure purple. This is the program
+;      deciding to hide its own debug HUD, same as a real OS might do
+;      once a splash/status screen is done — nothing on the host side
+;      (no O key, no flag) is involved in this second half at all.
+;
+; Run: ./s64emu-sdl tests/asm/guest_overlay_toggle.x64
+; Watch: text visible immediately -> press any mapped key -> text
+; vanishes, purple stays -- entirely driven by the S64 program.
+
+.section .text
+.global _start
+_start:
+    ; ── R10 = VGA_TEXT_BASE = 0x0000000020000000 ───────────────────
+    MOVI  R10, #0x00
+    MOVW  R10, #0x00
+    MOVW  R10, #0x00
+    MOVW  R10, #0x00
+    MOVW  R10, #0x20
+    MOVW  R10, #0x00
+    MOVW  R10, #0x00
+    MOVW  R10, #0x00
+
+    MOVI  R2, #0x0D         ; attr: bright magenta on black
+
+    MOVI  R1, #0x4F         ; 'O'
+    ST8   R1, [R10 #0]
+    ST8   R2, [R10 #1]
+    ADDI  R10, R10, #2
+    MOVI  R1, #0x56         ; 'V'
+    ST8   R1, [R10 #0]
+    ST8   R2, [R10 #1]
+    ADDI  R10, R10, #2
+    MOVI  R1, #0x45         ; 'E'
+    ST8   R1, [R10 #0]
+    ST8   R2, [R10 #1]
+    ADDI  R10, R10, #2
+    MOVI  R1, #0x52         ; 'R'
+    ST8   R1, [R10 #0]
+    ST8   R2, [R10 #1]
+    ADDI  R10, R10, #2
+    MOVI  R1, #0x4C         ; 'L'
+    ST8   R1, [R10 #0]
+    ST8   R2, [R10 #1]
+    ADDI  R10, R10, #2
+    MOVI  R1, #0x41         ; 'A'
+    ST8   R1, [R10 #0]
+    ST8   R2, [R10 #1]
+    ADDI  R10, R10, #2
+    MOVI  R1, #0x59         ; 'Y'
+    ST8   R1, [R10 #0]
+    ST8   R2, [R10 #1]
+    ADDI  R10, R10, #2
+    MOVI  R1, #0x20         ; ' '
+    ST8   R1, [R10 #0]
+    ST8   R2, [R10 #1]
+    ADDI  R10, R10, #2
+    MOVI  R1, #0x44         ; 'D'
+    ST8   R1, [R10 #0]
+    ST8   R2, [R10 #1]
+    ADDI  R10, R10, #2
+    MOVI  R1, #0x45         ; 'E'
+    ST8   R1, [R10 #0]
+    ST8   R2, [R10 #1]
+    ADDI  R10, R10, #2
+    MOVI  R1, #0x4D         ; 'M'
+    ST8   R1, [R10 #0]
+    ST8   R2, [R10 #1]
+    ADDI  R10, R10, #2
+    MOVI  R1, #0x4F         ; 'O'
+    ST8   R1, [R10 #0]
+    ST8   R2, [R10 #1]
+    ADDI  R10, R10, #2
+
+    ; ── R11 = VGA_FB_BASE = 0x0000000020100000, fill purple ────────
+    MOVI  R11, #0x00
+    MOVW  R11, #0x00
+    MOVW  R11, #0x00
+    MOVW  R11, #0x00
+    MOVW  R11, #0x20
+    MOVW  R11, #0x10
+    MOVW  R11, #0x00
+    MOVW  R11, #0x00
+
+    MOVI  R12, #0x00        ; pixel count = 480000 = 0x00075300
+    MOVW  R12, #0x07
+    MOVW  R12, #0x53
+    MOVW  R12, #0x00
+
+    MOVI  R1, #0xFF         ; color 0xFF800080 (opaque purple)
+    MOVW  R1, #0x80
+    MOVW  R1, #0x00
+    MOVW  R1, #0x80
+
+    LA    R6, fill_loop
+fill_loop:
+    ST32  R1, [R11 #0]
+    ADDI  R11, R11, #4
+    LOOP  R12, R6
+
+    ; ── R13 = VGA_CTRL_MODE, switch to framebuffer ──────────────────
+    MOVI  R13, #0x00
+    MOVW  R13, #0x00
+    MOVW  R13, #0x00
+    MOVW  R13, #0x00
+    MOVW  R13, #0x20
+    MOVW  R13, #0x00
+    MOVW  R13, #0x20
+    MOVW  R13, #0x00
+
+    MOVI  R1, #1
+    ST32  R1, [R13 #0]      ; VGA_MODE_FB -- text now shows over purple
+                             ; (VGA_CTRL_OVERLAY is ON by reset default)
+
+    ; ── R14 = KBD_STATUS, R15 = KBD_DATA ────────────────────────────
+    MOVI  R14, #0x00
+    MOVW  R14, #0x00
+    MOVW  R14, #0x00
+    MOVW  R14, #0x00
+    MOVW  R14, #0x20
+    MOVW  R14, #0x60
+    MOVW  R14, #0x00
+    MOVW  R14, #0x00
+
+    MOVI  R15, #0x00
+    MOVW  R15, #0x00
+    MOVW  R15, #0x00
+    MOVW  R15, #0x00
+    MOVW  R15, #0x20
+    MOVW  R15, #0x60
+    MOVW  R15, #0x00
+    MOVW  R15, #0x08
+
+    LA    R7, got_key
+    LA    R8, wait_key
+
+wait_key:
+    LD8   R3, [R14 #0]
+    MOVI  R4, #0
+    NE    R5, R3, R4
+    JEQ   R7, R5             ; key ready -> got_key
+    JMP   R8                  ; else keep polling
+
+got_key:
+    LD8   R9, [R15 #0]      ; consume the scancode (unused otherwise)
+
+    ; ── R13 still holds VGA_CTRL_MODE; VGA_CTRL_OVERLAY is +0x20 ────
+    ADDI  R13, R13, #0x20   ; R13 = VGA_CTRL_OVERLAY
+    MOVI  R1, #0
+    ST32  R1, [R13 #0]      ; guest turns its own overlay OFF
+
+    HLT

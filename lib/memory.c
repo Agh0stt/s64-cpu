@@ -1,4 +1,5 @@
 #include "memory.h"
+#include "mmio.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -14,6 +15,7 @@ int mem_init(void) {
         fprintf(stderr, "s64emu: failed to allocate memory\n");
         return -1;
     }
+    mmio_init();
     return 0;
 }
 
@@ -47,17 +49,20 @@ int mem_read_buf(u64 addr, u8 *buf, u64 size) {
 
 /* ─── little-endian typed reads ───────────────────────────────── */
 u8 mem_read8(u64 addr) {
+    if (mmio_in_range(addr)) return mmio_read8(addr);
     if (mem_check(addr, 1)) return 0;
     return mem_data[addr];
 }
 
 u16 mem_read16(u64 addr) {
+    if (mmio_in_range(addr)) return mmio_read16(addr);
     if (mem_check(addr, 2)) return 0;
     return (u16)mem_data[addr]
          | (u16)mem_data[addr+1] << 8;
 }
 
 u32 mem_read32(u64 addr) {
+    if (mmio_in_range(addr)) return mmio_read32(addr);
     if (mem_check(addr, 4)) return 0;
     return (u32)mem_data[addr]
          | (u32)mem_data[addr+1] << 8
@@ -66,6 +71,7 @@ u32 mem_read32(u64 addr) {
 }
 
 u64 mem_read64(u64 addr) {
+    if (mmio_in_range(addr)) return mmio_read64(addr);
     if (mem_check(addr, 8)) return 0;
     return (u64)mem_data[addr]
          | (u64)mem_data[addr+1] << 8
@@ -79,17 +85,20 @@ u64 mem_read64(u64 addr) {
 
 /* ─── little-endian typed writes ──────────────────────────────── */
 void mem_write8(u64 addr, u8 val) {
+    if (mmio_in_range(addr)) { mmio_write8(addr, val); return; }
     if (mem_check(addr, 1)) return;
     mem_data[addr] = val;
 }
 
 void mem_write16(u64 addr, u16 val) {
+    if (mmio_in_range(addr)) { mmio_write16(addr, val); return; }
     if (mem_check(addr, 2)) return;
     mem_data[addr]   = val & 0xFF;
     mem_data[addr+1] = (val >> 8) & 0xFF;
 }
 
 void mem_write32(u64 addr, u32 val) {
+    if (mmio_in_range(addr)) { mmio_write32(addr, val); return; }
     if (mem_check(addr, 4)) return;
     mem_data[addr]   = val & 0xFF;
     mem_data[addr+1] = (val >> 8)  & 0xFF;
@@ -98,6 +107,7 @@ void mem_write32(u64 addr, u32 val) {
 }
 
 void mem_write64(u64 addr, u64 val) {
+    if (mmio_in_range(addr)) { mmio_write64(addr, val); return; }
     if (mem_check(addr, 8)) return;
     mem_data[addr]   = val & 0xFF;
     mem_data[addr+1] = (val >> 8)  & 0xFF;
