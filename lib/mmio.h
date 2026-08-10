@@ -33,7 +33,16 @@ int  mmio_kbd_push(u8 scancode);
  * and button mask. Raises a pending IRQ. */
 void mmio_mouse_set(u32 x, u32 y, u8 buttons);
 
-/* readable by the emulator's display frontend to know what to render */
+/* attach a host file as the virtual HDD / CD-ROM backing store.
+ * readonly=1 rejects DISK_CMD_WRITE with DISK_STATUS_ERROR instead of
+ * touching the file (cdrom is always attached readonly, regardless of
+ * flag). Call before the run loop; returns 0 on success, -1 if the
+ * file can't be opened. Not reachable from guest code -- host only,
+ * same category as mmio_kbd_push(). */
+int mmio_disk_attach(const char *path, int readonly);
+int mmio_cdrom_attach(const char *path);
+
+
 int      mmio_vga_mode(void);      /* VGA_MODE_TEXT or VGA_MODE_FB */
 u32      mmio_vga_width(void);
 u32      mmio_vga_height(void);

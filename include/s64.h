@@ -229,6 +229,32 @@ typedef int64_t   s64_t;
 #define IRQ_CAUSE_MOUSE     2
 #define TRAP_CAUSE_IRQ_BIT  0x10  /* trap_cause = 0x10 | IRQ_CAUSE_* on entry */
 
+/* ─── block storage devices: DISK (virtual HDD, R/W) and CDROM
+ * (read-only). Both share the same simple synchronous register
+ * layout -- no queueing, no interrupts, a CMD write blocks until the
+ * transfer completes (fine for an emulator; real hardware would be
+ * async + IRQ-driven). Backed by a plain host file, 512-byte sectors. */
+#define STORAGE_SECTOR_SIZE 512
+
+#define DISK_BASE           (MEM_MMIO_BASE + 0x603000ULL)
+#define DISK_LBA            (DISK_BASE + 0x00ULL)  /* u64, RW -- start sector */
+#define DISK_COUNT          (DISK_BASE + 0x08ULL)  /* u32, RW -- #sectors */
+#define DISK_DMA_ADDR       (DISK_BASE + 0x10ULL)  /* u64, RW -- guest RAM addr */
+#define DISK_CMD            (DISK_BASE + 0x18ULL)  /* u8,  WO -- write triggers */
+#define DISK_STATUS         (DISK_BASE + 0x20ULL)  /* u8,  RO */
+#define DISK_CMD_READ        1   /* disk -> RAM */
+#define DISK_CMD_WRITE        2   /* RAM -> disk */
+#define DISK_STATUS_PRESENT  0x01  /* a disk image is attached */
+#define DISK_STATUS_BUSY     0x02  /* always 0 -- transfers are synchronous */
+#define DISK_STATUS_ERROR    0x04  /* last command went out of range / no disk */
+
+#define CDROM_BASE          (MEM_MMIO_BASE + 0x604000ULL)
+#define CDROM_LBA           (CDROM_BASE + 0x00ULL)
+#define CDROM_COUNT         (CDROM_BASE + 0x08ULL)
+#define CDROM_DMA_ADDR      (CDROM_BASE + 0x10ULL)
+#define CDROM_CMD           (CDROM_BASE + 0x18ULL)  /* only DISK_CMD_READ is valid */
+#define CDROM_STATUS        (CDROM_BASE + 0x20ULL)  /* same bits as DISK_STATUS */
+
 /* ─── SXF binary format ───────────────────────────────────────── */
 #define SXF_MAGIC           "SXF"
 #define SXF_MAGIC_SIZE      3

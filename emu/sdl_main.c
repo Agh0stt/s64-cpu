@@ -109,18 +109,44 @@ static u8 sdl_scancode_to_ps2(SDL_Scancode sc) {
 int main(int argc, char **argv) {
     if (argc < 2) {
         fprintf(stderr,
-                "usage: %s program.x64 [--max-steps N] [--nooverlay]\n",
+                "usage: %s [file.x64] [--firmware fw.x64] [--disk img.img]\n"
+                "          [--cdrom img.img] [--max-steps N] [--nooverlay]\n"
+                "\n"
+                "The OS file is optional if --firmware and --disk are both\n"
+                "given and the disk image already contains a bootloader/kernel\n"
+                "at sector 0 -- same real-boot rule as s64emu, see emu/main.c.\n",
                 argv[0]);
         return 1;
     }
 
     u64 max_steps = 0; /* 0 = unlimited */
     int force_no_overlay = 0;
-    for (int i = 2; i < argc; i++) {
+    const char *file       = NULL;
+    const char *fw_path    = NULL;
+    const char *disk_path  = NULL;
+    const char *cdrom_path = NULL;
+
+    /* flexible any-order parsing, same shape as emu/main.c -- argv[1]
+     * is no longer assumed to always be the file, since it can now be
+     * legitimately absent (disk-boot path) */
+    for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--max-steps") && i + 1 < argc)
             max_steps = strtoull(argv[++i], NULL, 0);
         else if (!strcmp(argv[i], "--nooverlay"))
             force_no_overlay = 1;
+        else if (!strcmp(argv[i], "--firmware") && i + 1 < argc)
+            fw_path = argv[++i];
+        else if (!strcmp(argv[i], "--disk") && i + 1 < argc)
+            disk_path = argv[++i];
+        else if (!strcmp(argv[i], "--cdrom") && i + 1 < argc)
+            cdrom_path = argv[++i];
+        else if (argv[i][0] != '-')
+            file = argv[i];
+    }
+
+    if (!file && !fw_path) {
+        fprintf(stderr, "sdl frontend: need a program file or --firmware\n");
+        return 1;
     }
 
     if (mem_init()) return 1;
@@ -131,8 +157,25 @@ int main(int argc, char **argv) {
 
     S64CPU cpu;
     cpu_init(&cpu, S64_MODE_64BIT);
-    if (loader_load(argv[1], &cpu)) {
-        fprintf(stderr, "sdl frontend: failed to load '%s'\n", argv[1]);
+    /* cpu_init() parks pc at MEM_FW_BASE (real cold-reset behavior).
+     * Everything below only narrows/corrects that -- see emu/main.c
+     * for the full rationale, this mirrors it exactly. */
+
+    if (disk_path  && mmio_disk_attach(disk_path, 0))  { return 1; }
+    if (cdrom_path && mmio_cdrom_attach(cdrom_path))   { return 1; }
+
+    /* stage the OS in RAM if given -- this also sets cpu.pc to the
+     * OS's own entry, which is only correct as a final state when no
+     * firmware follows (dev-shortcut path, old behavior preserved) */
+    if (file && loader_load(file, &cpu)) {
+        fprintf(stderr, "sdl frontend: failed to load '%s'\n", file);
+        return 1;
+    }
+
+    /* firmware loads LAST so its entry point wins -- real cold boot
+     * always starts in ROM, not RAM */
+    if (fw_path && loader_load_fw(fw_path, &cpu)) {
+        fprintf(stderr, "sdl frontend: failed to load firmware '%s'\n", fw_path);
         return 1;
     }
 

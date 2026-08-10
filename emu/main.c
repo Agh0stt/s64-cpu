@@ -7,6 +7,7 @@
 #include "../lib/cpu.h"
 #include "../lib/memory.h"
 #include "../lib/loader.h"
+#include "../lib/mmio.h"
 #include "../lib/disasm.h"
 
 /* ─── breakpoints ─────────────────────────────────────────────── */
@@ -217,15 +218,26 @@ static void debug_repl(S64CPU *cpu) {
 /* ─── usage ───────────────────────────────────────────────────── */
 static void usage(const char *prog) {
     fprintf(stderr,
-        "usage: %s [options] <file.x64 | file.bin>\n"
+        "usage: %s [options] [file.x64 | file.bin]\n"
         "options:\n"
-        "  --flat [addr]   load as flat binary at addr (default 0x8000)\n"
-        "  --step          start in debugger\n"
-        "  --s32           force 32-bit mode\n"
-        "  --be            big-endian (stub — not yet implemented)\n"
-        "  --dump-regs     dump registers after execution\n"
-        "  --max <n>       stop after n instructions\n"
-        "  -h              show this help\n",
+        "  --flat [addr]     load as flat binary at addr (default 0x8000)\n"
+        "  --firmware <f>    load an SXF firmware ROM image (boots here\n"
+        "                    instead of the built-in default -- real cold\n"
+        "                    reset always starts in ROM, see cpu_init())\n"
+        "  --disk <img>      attach a raw disk image as the virtual HDD\n"
+        "                    (R/W, 512-byte sectors, see DISK_* in s64.h)\n"
+        "  --cdrom <img>     attach a raw disk image as a CD-ROM (R/O)\n"
+        "  --step            start in debugger\n"
+        "  --s32             force 32-bit mode\n"
+        "  --be              big-endian (stub — not yet implemented)\n"
+        "  --dump-regs       dump registers after execution\n"
+        "  --max <n>         stop after n instructions\n"
+        "  -h                show this help\n"
+        "\n"
+        "The program file is optional if --firmware and --disk are both\n"
+        "given and the disk image already contains a bootloader/kernel at\n"
+        "sector 0 -- firmware is then responsible for reading it into RAM\n"
+        "itself, same as a real BIOS reading a boot sector off a drive.\n",
         prog);
 }
 
@@ -240,7 +252,10 @@ int main(int argc, char **argv) {
     int opt_dumpregs = 0;
     u64 opt_flatbase = SXF_DEFAULT_BASE;
     u64 opt_max      = 0;
-    const char *file = NULL;
+    const char *file       = NULL;
+    const char *fw_path    = NULL;
+    const char *disk_path  = NULL;
+    const char *cdrom_path = NULL;
 
     for (int i = 1; i < argc; i++) {
         if      (!strcmp(argv[i], "--step"))     opt_step = 1;
@@ -254,11 +269,20 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--dump-regs"))opt_dumpregs = 1;
         else if (!strcmp(argv[i], "--max") && i+1 < argc)
             opt_max = (u64)strtoull(argv[++i], NULL, 0);
+        else if (!strcmp(argv[i], "--firmware") && i+1 < argc)
+            fw_path = argv[++i];
+        else if (!strcmp(argv[i], "--disk") && i+1 < argc)
+            disk_path = argv[++i];
+        else if (!strcmp(argv[i], "--cdrom") && i+1 < argc)
+            cdrom_path = argv[++i];
         else if (!strcmp(argv[i], "-h")) { usage(argv[0]); return 0; }
         else file = argv[i];
     }
 
-    if (!file) { usage(argv[0]); return 1; }
+    /* the OS file is only optional when firmware is supplied to boot
+     * something else instead -- disk-boot (firmware reads sector 0
+     * itself) or a firmware that's a complete standalone program */
+    if (!file && !fw_path) { usage(argv[0]); return 1; }
 
     if (opt_be) {
         fprintf(stderr, "s64emu: S64-BEXT big-endian not yet implemented\n");
@@ -270,15 +294,33 @@ int main(int argc, char **argv) {
 
     S64CPU cpu;
     cpu_init(&cpu, opt_s32 ? S64_MODE_32BIT : S64_MODE_64BIT);
+    /* cpu_init() already parks pc at MEM_FW_BASE (real cold-reset
+     * behavior) -- everything below only ever narrows or corrects
+     * that, never widens it back into "start straight in RAM" except
+     * for the no-firmware dev-shortcut path documented below. */
 
-    /* load */
-    int rc;
-    if (opt_flat)
-        rc = loader_load_flat(file, &cpu, opt_flatbase);
-    else
-        rc = loader_load(file, &cpu);
+    /* attach block devices before anything might try to touch them */
+    if (disk_path  && mmio_disk_attach(disk_path, 0))  { mem_free(); return 1; }
+    if (cdrom_path && mmio_cdrom_attach(cdrom_path))   { mem_free(); return 1; }
 
-    if (rc) { mem_free(); return 1; }
+    /* stage the OS in RAM if given. loader_load()/loader_load_flat()
+     * also set cpu.pc = the OS's own entry point -- fine as a
+     * dev-shortcut when no firmware follows (matches old behavior:
+     * run this file directly, no ROM stage at all), but WRONG for a
+     * real cold boot, which is why --firmware loads after and
+     * corrects pc back to the ROM entry, same as boot_dump.c does. */
+    if (file) {
+        int rc = opt_flat ? loader_load_flat(file, &cpu, opt_flatbase)
+                           : loader_load(file, &cpu);
+        if (rc) { mem_free(); return 1; }
+    }
+
+    /* load firmware into ROM last so its entry point wins -- real
+     * cold boot always starts in ROM, not RAM */
+    if (fw_path) {
+        if (loader_load_fw(fw_path, &cpu)) { mem_free(); return 1; }
+    }
+
 
     /* run */
     if (opt_step) {

@@ -8,7 +8,12 @@
 /* ─── init ────────────────────────────────────────────────────── */
 void cpu_init(S64CPU *cpu, S64ExecMode mode) {
     memset(cpu, 0, sizeof(S64CPU));
-    cpu->pc   = MEM_RAM_BASE;
+    /* real reset behavior: PC starts at the firmware ROM entry, same
+     * idea as x86 landing at 0xFFFFFFF0 in the BIOS shadow, or an ARM
+     * core fetching its reset handler out of a vector table in ROM --
+     * NOT straight into RAM. Firmware is what jumps into RAM once it's
+     * done, via loader-staged OS image at MEM_RAM_BASE. */
+    cpu->pc   = MEM_FW_BASE;
     cpu->mode = mode;
     cpu->priv = S64_PRIV_SL0;  /* boot/firmware code is trusted by definition */
 }

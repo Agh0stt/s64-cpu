@@ -6,6 +6,11 @@
 int  mem_init(void);
 void mem_free(void);
 
+/* firmware ROM (MEM_FW_BASE, 128KB, read-only to guest code) -- the
+ * only way to populate it; mem_write* silently drop writes there like
+ * real ROM. Used once at emulator startup by loader_load_fw(). */
+int  mem_load_fw_buf(u64 addr, const u8 *buf, u64 size);
+
 /* raw buffer access */
 int  mem_write_buf(u64 addr, const u8 *buf, u64 size);
 int  mem_read_buf(u64 addr, u8 *buf, u64 size);

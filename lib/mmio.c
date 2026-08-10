@@ -1,4 +1,5 @@
 #include "mmio.h"
+#include "memory.h"   /* mem_read_buf/mem_write_buf -- DMA target is guest RAM */
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -30,6 +31,30 @@ static int mouse_event_pending = 0;
 static int irq_latched = 0;
 static u8  irq_cause_latched = 0;
 
+/* ─── block storage device state (DISK + CDROM) ──────────────────
+ * one host FILE* each, opened by mmio_disk_attach()/mmio_cdrom_attach()
+ * before the run loop starts. Transfers happen synchronously inside
+ * the CMD register write -- see disk_do_cmd() below. */
+typedef struct {
+    FILE *fp;
+    int   present;
+    int   readonly;
+    u64   lba;
+    u32   count;
+    u64   dma_addr;
+    u8    status;
+} BlockDev;
+
+static BlockDev disk  = {0};
+static BlockDev cdrom = {0};
+
+static void blockdev_reset(BlockDev *d) {
+    /* keep fp/present/readonly -- those are host attachment state,
+     * not guest-visible registers -- only the register fields reset */
+    d->lba = 0; d->count = 0; d->dma_addr = 0;
+    d->status = d->present ? DISK_STATUS_PRESENT : 0;
+}
+
 void mmio_init(void) {
     memset(vga_text, 0, sizeof(vga_text));
     vga_mode   = VGA_MODE_TEXT;
@@ -43,6 +68,8 @@ void mmio_init(void) {
     mouse_event_pending = 0;
     irq_latched = 0;
     irq_cause_latched = 0;
+    blockdev_reset(&disk);
+    blockdev_reset(&cdrom);
 }
 
 int mmio_in_range(u64 addr) {
@@ -105,6 +132,66 @@ const u8 *mmio_vga_fb_ptr(void)   { return vga_fb; }
 int  mmio_vga_overlay(void) { return (int)vga_overlay; }
 void mmio_vga_set_overlay(int on) { vga_overlay = on ? VGA_OVERLAY_ON : VGA_OVERLAY_OFF; }
 
+/* ─── block storage: host attach + synchronous transfer ─────────── */
+
+static int blockdev_attach(BlockDev *d, const char *path, int readonly) {
+    d->fp = fopen(path, readonly ? "rb" : "r+b");
+    if (!d->fp && !readonly) d->fp = fopen(path, "rb"); /* fall back to RO if no write perm */
+    if (!d->fp) {
+        fprintf(stderr, "mmio: cannot open '%s'\n", path);
+        d->present = 0;
+        return -1;
+    }
+    d->readonly = readonly;
+    d->present  = 1;
+    blockdev_reset(d);
+    return 0;
+}
+
+int mmio_disk_attach(const char *path, int readonly)  { return blockdev_attach(&disk,  path, readonly); }
+int mmio_cdrom_attach(const char *path)                { return blockdev_attach(&cdrom, path, 1); }
+
+/* run one CMD -- synchronous, whole transfer happens here. DMA target
+ * is guest RAM (mem_read_buf/mem_write_buf), source/dest on the host
+ * side is d->fp at byte offset lba*SECTOR_SIZE. */
+static void blockdev_do_cmd(BlockDev *d, u8 cmd) {
+    if (!d->present) { d->status = DISK_STATUS_ERROR; return; }
+    if (cmd == DISK_CMD_WRITE && d->readonly) { d->status = DISK_STATUS_PRESENT | DISK_STATUS_ERROR; return; }
+    if (cmd != DISK_CMD_READ && cmd != DISK_CMD_WRITE) { d->status = DISK_STATUS_PRESENT | DISK_STATUS_ERROR; return; }
+
+    u64 nbytes = (u64)d->count * STORAGE_SECTOR_SIZE;
+    if (nbytes == 0) { d->status = DISK_STATUS_PRESENT; return; }
+
+    u8 *buf = malloc(nbytes);
+    if (!buf) { d->status = DISK_STATUS_PRESENT | DISK_STATUS_ERROR; return; }
+
+    if (fseek(d->fp, (long)(d->lba * STORAGE_SECTOR_SIZE), SEEK_SET) != 0) {
+        d->status = DISK_STATUS_PRESENT | DISK_STATUS_ERROR;
+        free(buf); return;
+    }
+
+    if (cmd == DISK_CMD_READ) {
+        size_t got = fread(buf, 1, nbytes, d->fp);
+        if (got < nbytes) memset(buf + got, 0, nbytes - got); /* short read past EOF -- zero-fill, like an empty sector */
+        if (mem_write_buf(d->dma_addr, buf, nbytes)) {
+            d->status = DISK_STATUS_PRESENT | DISK_STATUS_ERROR; /* bad DMA address */
+            free(buf); return;
+        }
+    } else { /* DISK_CMD_WRITE */
+        if (mem_read_buf(d->dma_addr, buf, nbytes)) {
+            d->status = DISK_STATUS_PRESENT | DISK_STATUS_ERROR; /* bad DMA address */
+            free(buf); return;
+        }
+        if (fwrite(buf, 1, nbytes, d->fp) != nbytes) {
+            d->status = DISK_STATUS_PRESENT | DISK_STATUS_ERROR;
+            free(buf); return;
+        }
+        fflush(d->fp);
+    }
+    free(buf);
+    d->status = DISK_STATUS_PRESENT; /* success, not busy, no error */
+}
+
 /* ─── byte-level read/write dispatch ─────────────────────────── */
 
 static u8 read8_reg(u64 addr) {
@@ -132,14 +219,19 @@ static u8 read8_reg(u64 addr) {
         irq_cause_latched = 0;
         return c;
     }
+    if (addr == DISK_STATUS)  return disk.status;
+    if (addr == CDROM_STATUS) return cdrom.status;
     return 0;
 }
 
 static void write8_reg(u64 addr, u8 val) {
+    if (addr == DISK_CMD)  { blockdev_do_cmd(&disk,  val); return; }
+    if (addr == CDROM_CMD) { blockdev_do_cmd(&cdrom, val); return; }
     (void)addr; (void)val;
-    /* every byte-register in the spec is read-only from software;
-     * writes are silently ignored, same as writing a read-only real
-     * hardware register -- no fault, per keeping devices simple */
+    /* every other byte-register in the spec is read-only from
+     * software; writes are silently ignored, same as writing a
+     * read-only real hardware register -- no fault, per keeping
+     * devices simple */
 }
 
 static u32 read32_reg(u64 addr) {
@@ -150,6 +242,8 @@ static u32 read32_reg(u64 addr) {
     if (addr == VGA_CTRL_OVERLAY) return vga_overlay;
     if (addr == MOUSE_X) return mouse_x;
     if (addr == MOUSE_Y) return mouse_y;
+    if (addr == DISK_COUNT)  return disk.count;
+    if (addr == CDROM_COUNT) return cdrom.count;
     return 0;
 }
 
@@ -160,7 +254,29 @@ static void write32_reg(u64 addr, u32 val) {
     if (addr == VGA_CTRL_OVERLAY) {
         vga_overlay = val ? VGA_OVERLAY_ON : VGA_OVERLAY_OFF;
     }
+    if (addr == DISK_COUNT)  disk.count  = val;
+    if (addr == CDROM_COUNT) cdrom.count = val;
     /* WIDTH/HEIGHT/BPP/MOUSE_X/MOUSE_Y are read-only; ignored */
+}
+
+/* LBA and DMA_ADDR are the only u64-wide guest-writable registers in
+ * the MMIO space -- everything else is u8/u32 -- so they get their
+ * own dedicated path instead of being decomposed into two 32-bit
+ * halves through read32_reg/write32_reg. */
+static int read64_reg(u64 addr, u64 *out) {
+    if (addr == DISK_LBA)       { *out = disk.lba;       return 1; }
+    if (addr == DISK_DMA_ADDR)  { *out = disk.dma_addr;  return 1; }
+    if (addr == CDROM_LBA)      { *out = cdrom.lba;      return 1; }
+    if (addr == CDROM_DMA_ADDR) { *out = cdrom.dma_addr; return 1; }
+    return 0;
+}
+
+static int write64_reg(u64 addr, u64 val) {
+    if (addr == DISK_LBA)       { disk.lba       = val; return 1; }
+    if (addr == DISK_DMA_ADDR)  { disk.dma_addr  = val; return 1; }
+    if (addr == CDROM_LBA)      { cdrom.lba      = val; return 1; }
+    if (addr == CDROM_DMA_ADDR) { cdrom.dma_addr = val; return 1; }
+    return 0;
 }
 
 u8 mmio_read8(u64 addr) {
@@ -193,7 +309,8 @@ void mmio_write16(u64 addr, u16 val) {
 
 u32 mmio_read32(u64 addr) {
     if ((addr >= VGA_CTRL_BASE && addr < VGA_CTRL_BASE + 40) ||
-        addr == MOUSE_X || addr == MOUSE_Y)
+        addr == MOUSE_X || addr == MOUSE_Y ||
+        addr == DISK_COUNT || addr == CDROM_COUNT)
         return read32_reg(addr);
     if (addr >= VGA_FB_BASE && addr < VGA_FB_BASE + VGA_FB_MAX_SIZE) {
         u32 off = (u32)(addr - VGA_FB_BASE);
@@ -206,7 +323,8 @@ u32 mmio_read32(u64 addr) {
 
 void mmio_write32(u64 addr, u32 val) {
     if ((addr >= VGA_CTRL_BASE && addr < VGA_CTRL_BASE + 40) ||
-        addr == MOUSE_X || addr == MOUSE_Y) {
+        addr == MOUSE_X || addr == MOUSE_Y ||
+        addr == DISK_COUNT || addr == CDROM_COUNT) {
         write32_reg(addr, val);
         return;
     }
@@ -225,9 +343,12 @@ void mmio_write32(u64 addr, u32 val) {
 }
 
 u64 mmio_read64(u64 addr) {
+    u64 v;
+    if (read64_reg(addr, &v)) return v;
     return (u64)mmio_read32(addr) | ((u64)mmio_read32(addr + 4) << 32);
 }
 void mmio_write64(u64 addr, u64 val) {
+    if (write64_reg(addr, val)) return;
     mmio_write32(addr, (u32)val);
     mmio_write32(addr + 4, (u32)(val >> 32));
 }
