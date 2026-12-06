@@ -82,10 +82,9 @@ int loader_load(const char *path, S64CPU *cpu) {
     return 0;
 }
 
-/* same SXF parsing as loader_load(), but sections land in firmware ROM
- * (via mem_load_fw_buf, read-only to guest code after this) instead of
- * RAM, and this is meant to be called after the OS is staged so its
- * entry point is what the CPU actually starts running at. */
+/* Same SXF parsing as loader_load(), but sections land in firmware ROM.
+ * The image entry is installed in the reset vector and the CPU is reset
+ * through it, so firmware starts by the same path as a cold boot. */
 int loader_load_fw(const char *path, S64CPU *cpu) {
     FILE *f = fopen(path, "rb");
     if (!f) {
@@ -139,7 +138,10 @@ int loader_load_fw(const char *path, S64CPU *cpu) {
         fseek(f, pos, SEEK_SET);
     }
 
-    cpu->pc = hdr.entry;
+    /* The ROM entry is reached through the architectural reset vector,
+     * not by bypassing it with a direct PC assignment. */
+    mem_write64(MEM_RESET_VECTOR, hdr.entry);
+    cpu_reset(cpu);
     fclose(f);
     printf("loader: firmware '%s' loaded entry=0x%016llx (ROM)\n",
            path, (unsigned long long)hdr.entry);

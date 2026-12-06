@@ -35,7 +35,9 @@ int main(int argc, char **argv) {
     if (mem_init()) return 1;
     S64CPU cpu;
     cpu_init(&cpu, S64_MODE_64BIT);
-    fprintf(stderr, "[disk_boot] cold reset: pc=0x%016llx\n", (unsigned long long)cpu.pc);
+    fprintf(stderr, "[disk_boot] power-on reset: pc=0x%016llx vector=0x%016llx\n",
+            (unsigned long long)cpu.pc,
+            (unsigned long long)mem_read64(MEM_RESET_VECTOR));
 
     if (mmio_disk_attach(disk_path, 0)) { fprintf(stderr, "disk attach failed\n"); return 1; }
     fprintf(stderr, "[disk_boot] disk attached: %s\n", disk_path);
@@ -43,25 +45,33 @@ int main(int argc, char **argv) {
     /* NOTE: no loader_load() of an OS file at all -- RAM starts
      * completely zeroed (calloc'd in mem_init). Nothing is staged. */
     if (loader_load_fw(fw_path, &cpu)) { fprintf(stderr, "firmware load failed\n"); return 1; }
-    fprintf(stderr, "[disk_boot] firmware loaded, pc=0x%016llx\n", (unsigned long long)cpu.pc);
+    fprintf(stderr, "[disk_boot] firmware loaded, reset-vector=0x%016llx pc=0x%016llx\n",
+            (unsigned long long)mem_read64(MEM_RESET_VECTOR),
+            (unsigned long long)cpu.pc);
 
-    /* confirm RAM at the boot target is genuinely empty before firmware runs */
+    /* Confirm the bootloader region is empty before firmware runs. */
     u8 probe[8];
-    mem_read_buf(0x8000, probe, sizeof(probe));
-    fprintf(stderr, "[disk_boot] RAM@0x8000 before boot: %02x %02x %02x %02x %02x %02x %02x %02x (should be all zero)\n",
+    mem_read_buf(MEM_BOOT_BASE, probe, sizeof(probe));
+    fprintf(stderr, "[disk_boot] boot RAM@0x%04llx before boot: %02x %02x %02x %02x %02x %02x %02x %02x (should be all zero)\n",
+            (unsigned long long)MEM_BOOT_BASE,
             probe[0], probe[1], probe[2], probe[3], probe[4], probe[5], probe[6], probe[7]);
 
     for (int i = 0; i < 300 && !cpu.halted; i++) cpu_step(&cpu);
     fprintf(stderr, "[disk_boot] after 300 steps: pc=0x%016llx instrs=%llu\n",
             (unsigned long long)cpu.pc, (unsigned long long)cpu.instrs);
 
-    mem_read_buf(0x8000, probe, sizeof(probe));
-    fprintf(stderr, "[disk_boot] RAM@0x8000 after boot:  %02x %02x %02x %02x %02x %02x %02x %02x (should now hold the loaded image)\n",
+    mem_read_buf(MEM_BOOT_BASE, probe, sizeof(probe));
+    fprintf(stderr, "[disk_boot] boot RAM@0x%04llx after boot:  %02x %02x %02x %02x %02x %02x %02x %02x (should hold the disk bootloader)\n",
+            (unsigned long long)MEM_BOOT_BASE,
             probe[0], probe[1], probe[2], probe[3], probe[4], probe[5], probe[6], probe[7]);
 
     for (int i = 0; i < 3000 && !cpu.halted; i++) cpu_step(&cpu);
     fprintf(stderr, "[disk_boot] full boot: pc=0x%016llx instrs=%llu\n",
             (unsigned long long)cpu.pc, (unsigned long long)cpu.instrs);
+    const u8 *screen = mmio_vga_text_ptr();
+    fprintf(stderr, "[disk_boot] VGA row 0: ");
+    for (int i = 0; i < 40; i++) fputc(screen[i * 2] ? screen[i * 2] : ' ', stderr);
+    fputc('\n', stderr);
     dump_text("screen_diskboot");
 
     for (int i = 3; i < argc; i++) {

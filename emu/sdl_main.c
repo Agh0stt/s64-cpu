@@ -157,9 +157,9 @@ int main(int argc, char **argv) {
 
     S64CPU cpu;
     cpu_init(&cpu, S64_MODE_64BIT);
-    /* cpu_init() parks pc at MEM_FW_BASE (real cold-reset behavior).
-     * Everything below only narrows/corrects that -- see emu/main.c
-     * for the full rationale, this mirrors it exactly. */
+    /* cpu_init() follows MEM_RESET_VECTOR (seeded to MEM_FW_BASE by
+     * mem_init). loader_load_fw() later updates the vector and resets
+     * through it, matching the terminal frontend. */
 
     if (disk_path  && mmio_disk_attach(disk_path, 0))  { return 1; }
     if (cdrom_path && mmio_cdrom_attach(cdrom_path))   { return 1; }
@@ -172,8 +172,8 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    /* firmware loads LAST so its entry point wins -- real cold boot
-     * always starts in ROM, not RAM */
+    /* Firmware load sets the reset vector to its SXF entry and resets
+     * through that vector. */
     if (fw_path && loader_load_fw(fw_path, &cpu)) {
         fprintf(stderr, "sdl frontend: failed to load firmware '%s'\n", fw_path);
         return 1;

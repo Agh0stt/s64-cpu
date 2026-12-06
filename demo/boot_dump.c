@@ -1,9 +1,7 @@
-/* boot_dump.c -- headless real-PC-style boot: OS gets staged in RAM,
- * firmware gets loaded into ROM, CPU cold-boots at cpu_init() (which
- * now starts at MEM_FW_BASE, not RAM), runs firmware's POST + jump,
- * then keeps running into the OS. Dumps the VGA text buffer to stdout
- * at each checkpoint passed via --dump-at <instr-count>, so the same
- * run can be sampled mid-firmware and post-boot in one pass.
+/* boot_dump.c -- headless firmware boot shortcut: an OS image is staged
+ * in RAM, then firmware is loaded and its entry is installed in the
+ * reset vector. The CPU follows that vector, runs firmware POST + jump,
+ * then continues into the staged image. Dumps VGA text at checkpoints.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -37,8 +35,9 @@ int main(int argc, char **argv) {
     if (mem_init()) return 1;
     S64CPU cpu;
     cpu_init(&cpu, S64_MODE_64BIT);
-    fprintf(stderr, "[boot_dump] cold reset: pc=0x%016llx (should be MEM_FW_BASE)\n",
-            (unsigned long long)cpu.pc);
+    fprintf(stderr, "[boot_dump] cold reset: pc=0x%016llx reset-vector=0x%016llx\n",
+            (unsigned long long)cpu.pc,
+            (unsigned long long)mem_read64(MEM_RESET_VECTOR));
 
     /* stage the OS in RAM first (like a disk image being present) --
      * this also sets cpu.pc = OS entry, which is WRONG for a cold
@@ -47,11 +46,11 @@ int main(int argc, char **argv) {
     fprintf(stderr, "[boot_dump] after staging OS: pc=0x%016llx (still OS entry, not yet corrected)\n",
             (unsigned long long)cpu.pc);
 
-    /* load firmware into ROM -- this sets cpu.pc back to the firmware
-     * entry, which is what a real cold boot should have started at */
+    /* Loading firmware updates the reset vector and resets through it. */
     if (loader_load_fw(fw_path, &cpu)) { fprintf(stderr, "firmware load failed\n"); return 1; }
-    fprintf(stderr, "[boot_dump] after firmware load: pc=0x%016llx (firmware entry, correct cold-boot state)\n",
-            (unsigned long long)cpu.pc);
+    fprintf(stderr, "[boot_dump] after firmware load: pc=0x%016llx reset-vector=0x%016llx\n",
+            (unsigned long long)cpu.pc,
+            (unsigned long long)mem_read64(MEM_RESET_VECTOR));
 
     /* run firmware's POST sequence -- small, so a modest step budget
      * is enough to capture it having written the banner but not yet

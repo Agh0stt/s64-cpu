@@ -19,6 +19,9 @@ int mem_init(void) {
     }
     memset(fw_rom, 0, sizeof(fw_rom));
     mmio_init();
+    /* Power-on reset vector points into the firmware ROM. A firmware
+     * image may replace this with its declared SXF entry when loaded. */
+    mem_write64(MEM_RESET_VECTOR, MEM_FW_BASE);
     return 0;
 }
 

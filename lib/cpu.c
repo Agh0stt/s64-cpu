@@ -8,14 +8,10 @@
 /* ─── init ────────────────────────────────────────────────────── */
 void cpu_init(S64CPU *cpu, S64ExecMode mode) {
     memset(cpu, 0, sizeof(S64CPU));
-    /* real reset behavior: PC starts at the firmware ROM entry, same
-     * idea as x86 landing at 0xFFFFFFF0 in the BIOS shadow, or an ARM
-     * core fetching its reset handler out of a vector table in ROM --
-     * NOT straight into RAM. Firmware is what jumps into RAM once it's
-     * done, via loader-staged OS image at MEM_RAM_BASE. */
-    cpu->pc   = MEM_FW_BASE;
     cpu->mode = mode;
-    cpu->priv = S64_PRIV_SL0;  /* boot/firmware code is trusted by definition */
+    /* Power-on follows the architectural reset vector, just like an
+     * explicit cpu_reset(). mem_init() seeds that vector to firmware. */
+    cpu_reset(cpu);
 }
 
 void cpu_reset(S64CPU *cpu) {
@@ -23,9 +19,10 @@ void cpu_reset(S64CPU *cpu) {
     memset(cpu, 0, sizeof(S64CPU));
     cpu->mode = mode;
     cpu->priv = S64_PRIV_SL0;
-    /* jump through reset vector */
+    /* Fetch the ROM entry through the reset vector. If no vector has
+     * been installed, fail toward the firmware address, never into RAM. */
     cpu->pc = mem_read64(MEM_RESET_VECTOR);
-    if (cpu->pc == 0) cpu->pc = MEM_RAM_BASE; /* emulator default */
+    if (cpu->pc == 0) cpu->pc = MEM_FW_BASE;
 }
 
 /* ─── register access — R31 is hardwired zero ─────────────────── */

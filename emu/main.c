@@ -223,7 +223,7 @@ static void usage(const char *prog) {
         "  --flat [addr]     load as flat binary at addr (default 0x8000)\n"
         "  --firmware <f>    load an SXF firmware ROM image (boots here\n"
         "                    instead of the built-in default -- real cold\n"
-        "                    reset always starts in ROM, see cpu_init())\n"
+        "                    reset vector points into ROM by default)\n"
         "  --disk <img>      attach a raw disk image as the virtual HDD\n"
         "                    (R/W, 512-byte sectors, see DISK_* in s64.h)\n"
         "  --cdrom <img>     attach a raw disk image as a CD-ROM (R/O)\n"
@@ -294,10 +294,9 @@ int main(int argc, char **argv) {
 
     S64CPU cpu;
     cpu_init(&cpu, opt_s32 ? S64_MODE_32BIT : S64_MODE_64BIT);
-    /* cpu_init() already parks pc at MEM_FW_BASE (real cold-reset
-     * behavior) -- everything below only ever narrows or corrects
-     * that, never widens it back into "start straight in RAM" except
-     * for the no-firmware dev-shortcut path documented below. */
+    /* cpu_init() follows MEM_RESET_VECTOR (seeded to MEM_FW_BASE by
+     * mem_init). A direct program load below remains a deliberate
+     * development shortcut unless firmware is loaded afterward. */
 
     /* attach block devices before anything might try to touch them */
     if (disk_path  && mmio_disk_attach(disk_path, 0))  { mem_free(); return 1; }
@@ -306,17 +305,17 @@ int main(int argc, char **argv) {
     /* stage the OS in RAM if given. loader_load()/loader_load_flat()
      * also set cpu.pc = the OS's own entry point -- fine as a
      * dev-shortcut when no firmware follows (matches old behavior:
-     * run this file directly, no ROM stage at all), but WRONG for a
-     * real cold boot, which is why --firmware loads after and
-     * corrects pc back to the ROM entry, same as boot_dump.c does. */
+     * run this file directly, no ROM stage at all), but wrong for a
+     * real cold boot; --firmware sets the reset vector and resets the
+     * CPU through it. */
     if (file) {
         int rc = opt_flat ? loader_load_flat(file, &cpu, opt_flatbase)
                            : loader_load(file, &cpu);
         if (rc) { mem_free(); return 1; }
     }
 
-    /* load firmware into ROM last so its entry point wins -- real
-     * cold boot always starts in ROM, not RAM */
+    /* Load firmware last: loader_load_fw() writes its entry into the
+     * reset vector and resets the CPU through that vector. */
     if (fw_path) {
         if (loader_load_fw(fw_path, &cpu)) { mem_free(); return 1; }
     }
