@@ -1,0 +1,132 @@
+; gui_demo.s64 — writes "S64 GUI DEMO" into the VGA text buffer, then
+; switches VGA_MODE to the framebuffer and fills it solid teal, then
+; halts. Per docs/S64-devices.md §8 both buffers stay live in memory
+; regardless of which one VGA_MODE is displaying, so the text written
+; here is still sitting in the text buffer after the switch — that's
+; what the SDL frontend's --overlay flag / O key draws on top of the
+; framebuffer to demonstrate genuine text-over-graphics rendering.
+; Run this same binary two ways to see both scenarios:
+;   ./s64emu-sdl tests/asm/gui_demo.x64            (pure GUI mode)
+;   ./s64emu-sdl tests/asm/gui_demo.x64 --overlay  (text over graphics)
+
+.section .text
+.global _start
+_start:
+    ; ── write "S64 GUI DEMO" to the text buffer ────────────────────
+    ; R10 = VGA_TEXT_BASE = 0x0000000020000000
+    MOVI  R10, #0x00
+    MOVW  R10, #0x00
+    MOVW  R10, #0x00
+    MOVW  R10, #0x00
+    MOVW  R10, #0x20
+    MOVW  R10, #0x00
+    MOVW  R10, #0x00
+    MOVW  R10, #0x00
+
+    MOVI  R2, #0x0F        ; attr: white on black, same for every cell
+
+    MOVI  R1, #0x53         ; 'S'
+    ST8   R1, [R10 #0]
+    ST8   R2, [R10 #1]
+    ADDI  R10, R10, #2
+
+    MOVI  R1, #0x36         ; '6'
+    ST8   R1, [R10 #0]
+    ST8   R2, [R10 #1]
+    ADDI  R10, R10, #2
+
+    MOVI  R1, #0x34         ; '4'
+    ST8   R1, [R10 #0]
+    ST8   R2, [R10 #1]
+    ADDI  R10, R10, #2
+
+    MOVI  R1, #0x20         ; ' '
+    ST8   R1, [R10 #0]
+    ST8   R2, [R10 #1]
+    ADDI  R10, R10, #2
+
+    MOVI  R1, #0x47         ; 'G'
+    ST8   R1, [R10 #0]
+    ST8   R2, [R10 #1]
+    ADDI  R10, R10, #2
+
+    MOVI  R1, #0x55         ; 'U'
+    ST8   R1, [R10 #0]
+    ST8   R2, [R10 #1]
+    ADDI  R10, R10, #2
+
+    MOVI  R1, #0x49         ; 'I'
+    ST8   R1, [R10 #0]
+    ST8   R2, [R10 #1]
+    ADDI  R10, R10, #2
+
+    MOVI  R1, #0x20         ; ' '
+    ST8   R1, [R10 #0]
+    ST8   R2, [R10 #1]
+    ADDI  R10, R10, #2
+
+    MOVI  R1, #0x44         ; 'D'
+    ST8   R1, [R10 #0]
+    ST8   R2, [R10 #1]
+    ADDI  R10, R10, #2
+
+    MOVI  R1, #0x45         ; 'E'
+    ST8   R1, [R10 #0]
+    ST8   R2, [R10 #1]
+    ADDI  R10, R10, #2
+
+    MOVI  R1, #0x4D         ; 'M'
+    ST8   R1, [R10 #0]
+    ST8   R2, [R10 #1]
+    ADDI  R10, R10, #2
+
+    MOVI  R1, #0x4F         ; 'O'
+    ST8   R1, [R10 #0]
+    ST8   R2, [R10 #1]
+    ADDI  R10, R10, #2
+
+    ; ── switch VGA into framebuffer mode ───────────────────────────
+    ; R11 = VGA_CTRL_MODE = 0x0000000020002000
+    MOVI  R11, #0x00
+    MOVW  R11, #0x00
+    MOVW  R11, #0x00
+    MOVW  R11, #0x00
+    MOVW  R11, #0x20
+    MOVW  R11, #0x00
+    MOVW  R11, #0x20
+    MOVW  R11, #0x00
+
+    MOVI  R1, #1           ; VGA_MODE_FB
+    ST32  R1, [R11 #0]
+
+    ; ── fill the whole 800x600 framebuffer solid teal ──────────────
+    ; R12 = VGA_FB_BASE = 0x0000000020100000 (current pixel pointer)
+    MOVI  R12, #0x00
+    MOVW  R12, #0x00
+    MOVW  R12, #0x00
+    MOVW  R12, #0x00
+    MOVW  R12, #0x20
+    MOVW  R12, #0x10
+    MOVW  R12, #0x00
+    MOVW  R12, #0x00
+
+    ; R13 = pixel count = 800*600 = 480000 = 0x00075300
+    MOVI  R13, #0x00
+    MOVW  R13, #0x07
+    MOVW  R13, #0x53
+    MOVW  R13, #0x00
+
+    ; R1 = color 0xFF008080 (opaque teal)
+    MOVI  R1, #0xFF
+    MOVW  R1, #0x00
+    MOVW  R1, #0x80
+    MOVW  R1, #0x80
+
+    LA    R6, fill_loop
+
+fill_loop:
+    ST32  R1, [R12 #0]     ; write pixel
+    ADDI  R12, R12, #4     ; advance to next pixel (4 bytes)
+    LOOP  R13, R6           ; R13--; if R13 != 0: PC = R6
+
+    HLT

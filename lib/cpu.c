@@ -1,5 +1,6 @@
 #include "cpu.h"
 #include "memory.h"
+#include "mmio.h"
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
@@ -7,9 +8,10 @@
 /* ─── init ────────────────────────────────────────────────────── */
 void cpu_init(S64CPU *cpu, S64ExecMode mode) {
     memset(cpu, 0, sizeof(S64CPU));
-    cpu->pc   = MEM_RAM_BASE;
     cpu->mode = mode;
-    cpu->priv = S64_PRIV_SL0;  /* boot/firmware code is trusted by definition */
+    /* Power-on follows the architectural reset vector, just like an
+     * explicit cpu_reset(). mem_init() seeds that vector to firmware. */
+    cpu_reset(cpu);
 }
 
 void cpu_reset(S64CPU *cpu) {
@@ -17,9 +19,10 @@ void cpu_reset(S64CPU *cpu) {
     memset(cpu, 0, sizeof(S64CPU));
     cpu->mode = mode;
     cpu->priv = S64_PRIV_SL0;
-    /* jump through reset vector */
+    /* Fetch the ROM entry through the reset vector. If no vector has
+     * been installed, fail toward the firmware address, never into RAM. */
     cpu->pc = mem_read64(MEM_RESET_VECTOR);
-    if (cpu->pc == 0) cpu->pc = MEM_RAM_BASE; /* emulator default */
+    if (cpu->pc == 0) cpu->pc = MEM_FW_BASE;
 }
 
 /* ─── register access — R31 is hardwired zero ─────────────────── */
@@ -66,9 +69,31 @@ static void cpu_fault(S64CPU *cpu, int code) {
         cpu->fault = S64_FAULT_NONE; /* handler will run; not a hard halt */
 }
 
+/* ─── device IRQ entry — same shape as cpu_trap_enter, but through
+ * MEM_IRQ_VECTOR and non-fatal if no handler is installed (see
+ * docs/S64-devices.md §7) ───────────────────────────────────────── */
+static void cpu_irq_enter(S64CPU *cpu, u8 cause) {
+    u64 handler = mem_read64(MEM_IRQ_VECTOR);
+    if (!handler) return; /* left pending -- mmio_irq_ack() NOT called */
+
+    mmio_irq_ack();
+    cpu->trap_saved_pc   = cpu->pc;
+    cpu->trap_saved_priv = cpu->priv;
+    cpu->trap_cause       = (u8)(TRAP_CAUSE_IRQ_BIT | cause);
+    cpu->priv             = S64_PRIV_SL0;
+    cpu->pc               = handler;
+}
+
 /* ─── single step ─────────────────────────────────────────────── */
 int cpu_step(S64CPU *cpu) {
     if (cpu->halted) return -1;
+
+    /* Interrupts are only ever taken between instructions, never
+     * mid-decode -- see docs/S64-devices.md §7 / Rule 0. */
+    u8 irq_cause;
+    if (mmio_irq_poll(&irq_cause)) {
+        cpu_irq_enter(cpu, irq_cause);
+    }
 
     /* FETCH */
     u32 instr = mem_read32(cpu->pc);

@@ -1,3 +1,8 @@
+/* strnlen is POSIX (2008), not C99 -- glibc only declares it under
+ * -std=c99 if a feature-test macro asks for it explicitly. Must be
+ * defined before any system header is included. */
+#define _POSIX_C_SOURCE 200809L
+
 #include "emit.h"
 #include "../include/s64.h"
 #include <stdio.h>

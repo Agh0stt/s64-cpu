@@ -1,0 +1,51 @@
+; fb_fill.s64 — switches to framebuffer mode and fills the whole
+; 800x600 screen with a solid color, to actually see something in a
+; screenshot (mmio_test.s64's single pixel is too small to notice).
+
+.section .text
+.global _start
+_start:
+    ; R10 = VGA_CTRL_MODE = 0x0000000020002000
+    MOVI  R10, #0x00
+    MOVW  R10, #0x00
+    MOVW  R10, #0x00
+    MOVW  R10, #0x00
+    MOVW  R10, #0x20
+    MOVW  R10, #0x00
+    MOVW  R10, #0x20
+    MOVW  R10, #0x00
+
+    MOVI  R1, #1           ; VGA_MODE_FB
+    ST32  R1, [R10 #0]
+
+    ; R11 = VGA_FB_BASE = 0x0000000020100000 (current pixel pointer)
+    MOVI  R11, #0x00
+    MOVW  R11, #0x00
+    MOVW  R11, #0x00
+    MOVW  R11, #0x00
+    MOVW  R11, #0x20
+    MOVW  R11, #0x10
+    MOVW  R11, #0x00
+    MOVW  R11, #0x00
+
+    ; R12 = pixel count = 800*600 = 480000 = 0x00075300
+    MOVI  R12, #0x00
+    MOVW  R12, #0x07
+    MOVW  R12, #0x53
+    MOVW  R12, #0x00
+
+    ; R1 = color 0xFFAA3300 (bright orange, opaque) — low 32 bits only,
+    ; upper zero, fine since ST32 masks to 32 bits anyway
+    MOVI  R1, #0xFF
+    MOVW  R1, #0xAA
+    MOVW  R1, #0x33
+    MOVW  R1, #0x00
+
+    LA    R6, fill_loop
+
+fill_loop:
+    ST32  R1, [R11 #0]     ; write pixel
+    ADDI  R11, R11, #4     ; advance to next pixel (4 bytes)
+    LOOP  R12, R6          ; R12--; if R12 != 0: PC = R6
+
+    HLT

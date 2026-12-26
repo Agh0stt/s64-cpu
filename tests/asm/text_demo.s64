@@ -1,0 +1,84 @@
+; text_demo.s64 — writes "S64 GUI DEMO" into the VGA text buffer and
+; halts, staying in text mode the whole time. Demonstrates the real
+; 8x8 font glyph rendering (emu/font8x8.h) in the SDL frontend's pure
+; text-mode path.
+;
+; R10 walks cell-by-cell through VGA_TEXT_BASE, +2 bytes (char, attr)
+; per cell, same layout as docs/S64-devices.md §2.
+
+.section .text
+.global _start
+_start:
+    ; R10 = VGA_TEXT_BASE = 0x0000000020000000
+    MOVI  R10, #0x00
+    MOVW  R10, #0x00
+    MOVW  R10, #0x00
+    MOVW  R10, #0x00
+    MOVW  R10, #0x20
+    MOVW  R10, #0x00
+    MOVW  R10, #0x00
+    MOVW  R10, #0x00
+
+    MOVI  R2, #0x0F        ; attr: white on black, same for every cell
+
+    MOVI  R1, #0x53         ; 'S'
+    ST8   R1, [R10 #0]
+    ST8   R2, [R10 #1]
+    ADDI  R10, R10, #2
+
+    MOVI  R1, #0x36         ; '6'
+    ST8   R1, [R10 #0]
+    ST8   R2, [R10 #1]
+    ADDI  R10, R10, #2
+
+    MOVI  R1, #0x34         ; '4'
+    ST8   R1, [R10 #0]
+    ST8   R2, [R10 #1]
+    ADDI  R10, R10, #2
+
+    MOVI  R1, #0x20         ; ' '
+    ST8   R1, [R10 #0]
+    ST8   R2, [R10 #1]
+    ADDI  R10, R10, #2
+
+    MOVI  R1, #0x47         ; 'G'
+    ST8   R1, [R10 #0]
+    ST8   R2, [R10 #1]
+    ADDI  R10, R10, #2
+
+    MOVI  R1, #0x55         ; 'U'
+    ST8   R1, [R10 #0]
+    ST8   R2, [R10 #1]
+    ADDI  R10, R10, #2
+
+    MOVI  R1, #0x49         ; 'I'
+    ST8   R1, [R10 #0]
+    ST8   R2, [R10 #1]
+    ADDI  R10, R10, #2
+
+    MOVI  R1, #0x20         ; ' '
+    ST8   R1, [R10 #0]
+    ST8   R2, [R10 #1]
+    ADDI  R10, R10, #2
+
+    MOVI  R1, #0x44         ; 'D'
+    ST8   R1, [R10 #0]
+    ST8   R2, [R10 #1]
+    ADDI  R10, R10, #2
+
+    MOVI  R1, #0x45         ; 'E'
+    ST8   R1, [R10 #0]
+    ST8   R2, [R10 #1]
+    ADDI  R10, R10, #2
+
+    MOVI  R1, #0x4D         ; 'M'
+    ST8   R1, [R10 #0]
+    ST8   R2, [R10 #1]
+    ADDI  R10, R10, #2
+
+    MOVI  R1, #0x4F         ; 'O'
+    ST8   R1, [R10 #0]
+    ST8   R2, [R10 #1]
+    ADDI  R10, R10, #2
+
+    HLT

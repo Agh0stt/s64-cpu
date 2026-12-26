@@ -1,0 +1,58 @@
+; cdrom_test.s64 -- verifies CDROM_CMD_READ works, and that
+; CDROM_CMD_WRITE (2) is rejected (STATUS error bit set, no crash).
+; Status after each command gets stashed in RAM so the host probe can
+; inspect it (0x9010 = status after READ, 0x9011 = status after WRITE attempt).
+.section .text
+.global _start
+_start:
+    ; R1 = CDROM_BASE (0x20604000)
+    MOVI  R1, #0x00
+    MOVW  R1, #0x00
+    MOVW  R1, #0x00
+    MOVW  R1, #0x00
+    MOVW  R1, #0x20
+    MOVW  R1, #0x60
+    MOVW  R1, #0x40
+    MOVW  R1, #0x00
+
+    ; R3 = 0x9000 (DMA target)
+    MOVI  R3, #0x00
+    MOVW  R3, #0x00
+    MOVW  R3, #0x00
+    MOVW  R3, #0x00
+    MOVW  R3, #0x00
+    MOVW  R3, #0x00
+    MOVW  R3, #0x90
+    MOVW  R3, #0x00
+
+    ; CDROM_LBA = 0
+    MOVI  R4, #0x00
+    MOVW  R4, #0x00
+    MOVW  R4, #0x00
+    MOVW  R4, #0x00
+    MOVW  R4, #0x00
+    MOVW  R4, #0x00
+    MOVW  R4, #0x00
+    MOVW  R4, #0x00
+    ST64  R4, [R1 #0]
+
+    ; CDROM_COUNT = 1
+    MOVI  R5, #1
+    ST32  R5, [R1 #8]
+
+    ; CDROM_DMA_ADDR = 0x9000
+    ST64  R3, [R1 #0x10]
+
+    ; CDROM_CMD = READ (1) -- should succeed
+    MOVI  R6, #1
+    ST8   R6, [R1 #0x18]
+    LD8   R7, [R1 #0x20]      ; CDROM_STATUS
+    ST8   R7, [R3 #0x10]      ; stash at 0x9010
+
+    ; CDROM_CMD = WRITE (2) -- should be rejected (readonly device)
+    MOVI  R6, #2
+    ST8   R6, [R1 #0x18]
+    LD8   R7, [R1 #0x20]
+    ST8   R7, [R3 #0x11]      ; stash at 0x9011
+
+    HLT

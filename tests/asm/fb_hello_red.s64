@@ -1,0 +1,84 @@
+; fb_hello_red.s64 — draw HELLO WORLD directly into the S64 framebuffer.
+; Uses a tiny 5x7 bitmap font, rendered at 2x scale in opaque red.
+; The 132x14-pixel message is centered on the 800x600 display.
+
+.section .text
+.global _start
+_start:
+    ; VGA_CTRL_MODE = 0x0000000020002000; select framebuffer mode.
+    MOVI  R10, #0x00
+    MOVW  R10, #0x00
+    MOVW  R10, #0x00
+    MOVW  R10, #0x00
+    MOVW  R10, #0x20
+    MOVW  R10, #0x00
+    MOVW  R10, #0x20
+    MOVW  R10, #0x00
+    MOVI  R1,  #1
+    ST32  R1, [R10 #0]
+
+    ; First pixel at (334,293): FB + ((293 * 800) + 334) * 4
+    ; = 0x201E53B8. Each font pixel is doubled in both dimensions.
+    MOVI  R5, #0x20
+    MOVW  R5, #0x1E
+    MOVW  R5, #0x53
+    MOVW  R5, #0xB8
+
+    ; Opaque red in ARGB8888: 0xFFFF0000.
+    MOVI  R6, #0xFF
+    MOVW  R6, #0xFF
+    MOVW  R6, #0x00
+    MOVW  R6, #0x00
+
+    ; One framebuffer scanline is 800 * 4 = 3200 bytes.
+    MOVI  R8, #0x0C
+    MOVW  R8, #0x80
+
+    LA    R3, font_rows
+    LA    R14, skip_pixel
+    LA    R15, draw_column
+    LA    R16, draw_character
+    LA    R17, draw_font_row
+    LA    R18, draw_scanline
+
+    MOVI  R2, #7              ; seven bitmap rows
+draw_font_row:
+    MOV   R4, R3              ; save this row's 11 glyph bytes
+    MOVI  R0, #2              ; draw each font row twice vertically
+draw_scanline:
+    MOV   R3, R4              ; restart glyph data for the second scanline
+    MOV   R7, R5              ; current pixel address at message's left edge
+    MOVI  R9, #11             ; HELLO WORLD has eleven character cells
+draw_character:
+    LD8   R10, [R3 #0]        ; five high-to-low bitmap bits for this glyph row
+    ADDI  R3, R3, #1
+    MOVI  R12, #0x10          ; test glyph bits 4, 3, 2, 1, 0
+    MOVI  R13, #5
+draw_column:
+    AND   R11, R10, R12
+    EQ    R11, R11, R31       ; R11 = 1 when this font pixel is blank
+    JEQ   R14, R11
+    ST32  R6, [R7 #0]         ; double-width red pixel
+    ST32  R6, [R7 #4]
+skip_pixel:
+    ADDI  R7, R7, #8          ; next 2-pixel-wide font column
+    SHRI  R12, R12, #1
+    LOOP  R13, R15
+    ADDI  R7, R7, #8          ; two-pixel gap between characters
+    LOOP  R9, R16
+    ADD   R5, R5, R8          ; next screen scanline
+    LOOP  R0, R18
+    LOOP  R2, R17
+    HLT
+
+.section .rodata
+; Row-major 5x7 font masks for H E L L O [space] W O R L D.
+; Bit 4 is the leftmost pixel; bit 0 is the rightmost.
+font_rows:
+    .db 0x11,0x1F,0x10,0x10,0x0E,0x00,0x11,0x0E,0x1E,0x10,0x1E
+    .db 0x11,0x10,0x10,0x10,0x11,0x00,0x11,0x11,0x11,0x10,0x11
+    .db 0x11,0x10,0x10,0x10,0x11,0x00,0x11,0x11,0x11,0x10,0x11
+    .db 0x1F,0x1E,0x10,0x10,0x11,0x00,0x15,0x11,0x1E,0x10,0x11
+    .db 0x11,0x10,0x10,0x10,0x11,0x00,0x15,0x11,0x14,0x10,0x11
+    .db 0x11,0x10,0x10,0x10,0x11,0x00,0x15,0x11,0x12,0x10,0x11
+    .db 0x11,0x1F,0x1F,0x1F,0x0E,0x00,0x0A,0x0E,0x11,0x1F,0x1E

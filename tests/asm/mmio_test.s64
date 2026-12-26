@@ -1,0 +1,91 @@
+; mmio_test.s64 — exercises VGA text buffer, framebuffer pixel write,
+; and keyboard MMIO added in docs/S64-devices.md.
+;
+; R10 will hold each MMIO base address, built 8 bytes at a time since
+; these are raw numeric addresses (not link-time labels, so LA doesn't
+; apply) — MOVI loads the top byte, MOVW shifts+ORs the rest in,
+; MSB-first, matching the LA convention used elsewhere in the toolchain.
+
+.section .text
+.global _start
+_start:
+    ; ── write "HI" to VGA_TEXT_BASE, cell (0,0) and (0,1) ──────────
+    ; R10 = VGA_TEXT_BASE = 0x0000000020000000
+    MOVI  R10, #0x00
+    MOVW  R10, #0x00
+    MOVW  R10, #0x00
+    MOVW  R10, #0x00
+    MOVW  R10, #0x20
+    MOVW  R10, #0x00
+    MOVW  R10, #0x00
+    MOVW  R10, #0x00
+
+    MOVI  R1, #0x48        ; 'H'
+    ST8   R1, [R10 #0]      ; cell(0,0) char
+    MOVI  R1, #0x0F        ; white on black
+    ST8   R1, [R10 #1]      ; cell(0,0) attr
+    MOVI  R1, #0x49        ; 'I'
+    ST8   R1, [R10 #2]      ; cell(0,1) char
+    MOVI  R1, #0x0F
+    ST8   R1, [R10 #3]      ; cell(0,1) attr
+
+    ; ── switch VGA into framebuffer mode and set one pixel ─────────
+    ; R11 = VGA_CTRL_MODE = 0x0000000020002000
+    MOVI  R11, #0x00
+    MOVW  R11, #0x00
+    MOVW  R11, #0x00
+    MOVW  R11, #0x00
+    MOVW  R11, #0x20
+    MOVW  R11, #0x00
+    MOVW  R11, #0x20
+    MOVW  R11, #0x00
+    MOVI  R1, #1           ; VGA_MODE_FB
+    ST32  R1, [R11 #0]
+
+    ; R12 = VGA_FB_BASE = 0x0000000020100000
+    MOVI  R12, #0x00
+    MOVW  R12, #0x00
+    MOVW  R12, #0x00
+    MOVW  R12, #0x00
+    MOVW  R12, #0x20
+    MOVW  R12, #0x10
+    MOVW  R12, #0x00
+    MOVW  R12, #0x00
+    MOVI  R1, #0xFF        ; low byte of ARGB — bright blue-ish test pixel
+    ST32  R1, [R12 #0]      ; pixel(0,0)
+
+    ; ── poll keyboard: R13 = KBD_STATUS, R14 = KBD_DATA ────────────
+    MOVI  R13, #0x00
+    MOVW  R13, #0x00
+    MOVW  R13, #0x00
+    MOVW  R13, #0x00
+    MOVW  R13, #0x20
+    MOVW  R13, #0x60
+    MOVW  R13, #0x00
+    MOVW  R13, #0x00
+
+    MOVI  R14, #0x00
+    MOVW  R14, #0x00
+    MOVW  R14, #0x00
+    MOVW  R14, #0x00
+    MOVW  R14, #0x20
+    MOVW  R14, #0x60
+    MOVW  R14, #0x00
+    MOVW  R14, #0x08
+
+    ; jump targets are label addresses in a register (JEQ/JNE never
+    ; take a label operand directly — no implicit operands, Rule 2) —
+    ; resolved once via LA, reused every loop iteration.
+    LA    R6, got_key
+    LA    R7, wait_key
+
+wait_key:
+    LD8   R2, [R13 #0]      ; R2 = KBD_STATUS
+    MOVI  R3, #0
+    NE    R4, R2, R3        ; R4 = 1 if status != 0 (key ready)
+    JEQ   R6, R4             ; if R4==1: PC = R6 (got_key)
+    JMP   R7                  ; else: loop back to wait_key
+
+got_key:
+    LD8   R5, [R14 #0]      ; R5 = scancode, now sitting in R5
+    HLT

@@ -1,0 +1,58 @@
+; Minimal raw first-stage bootloader used to verify firmware's disk handoff.
+; The firmware loads disk LBA 0 to 0x1000, then jumps here. This writes
+; BOOTLOADER OK to the VGA text buffer and halts.
+
+.section .text
+.global _start
+_start:
+    ; R10 = VGA_TEXT_BASE (0x0000000020000000)
+    MOVI  R10, #0x00
+    MOVW  R10, #0x00
+    MOVW  R10, #0x00
+    MOVW  R10, #0x00
+    MOVW  R10, #0x20
+    MOVW  R10, #0x00
+    MOVW  R10, #0x00
+    MOVW  R10, #0x00
+
+    MOVI  R2, #0x0F       ; bright white text
+    MOVI  R1, #0x42       ; B
+    ST8   R1, [R10 #0]
+    ST8   R2, [R10 #1]
+    MOVI  R1, #0x4F       ; O
+    ST8   R1, [R10 #2]
+    ST8   R2, [R10 #3]
+    MOVI  R1, #0x4F       ; O
+    ST8   R1, [R10 #4]
+    ST8   R2, [R10 #5]
+    MOVI  R1, #0x54       ; T
+    ST8   R1, [R10 #6]
+    ST8   R2, [R10 #7]
+    MOVI  R1, #0x4C       ; L
+    ST8   R1, [R10 #8]
+    ST8   R2, [R10 #9]
+    MOVI  R1, #0x4F       ; O
+    ST8   R1, [R10 #10]
+    ST8   R2, [R10 #11]
+    MOVI  R1, #0x41       ; A
+    ST8   R1, [R10 #12]
+    ST8   R2, [R10 #13]
+    MOVI  R1, #0x44       ; D
+    ST8   R1, [R10 #14]
+    ST8   R2, [R10 #15]
+    MOVI  R1, #0x45       ; E
+    ST8   R1, [R10 #16]
+    ST8   R2, [R10 #17]
+    MOVI  R1, #0x52       ; R
+    ST8   R1, [R10 #18]
+    ST8   R2, [R10 #19]
+    MOVI  R1, #0x20       ; space
+    ST8   R1, [R10 #20]
+    ST8   R2, [R10 #21]
+    MOVI  R1, #0x4F       ; O
+    ST8   R1, [R10 #22]
+    ST8   R2, [R10 #23]
+    MOVI  R1, #0x4B       ; K
+    ST8   R1, [R10 #24]
+    ST8   R2, [R10 #25]
+    HLT
